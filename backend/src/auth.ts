@@ -16,6 +16,13 @@ declare global {
 
 const cookieName = "atmos_session";
 const sessionDurationDays = 14;
+const production = process.env.NODE_ENV === "production";
+const sessionCookieOptions = {
+  httpOnly: true,
+  secure: production,
+  sameSite: production ? "none" as const : "lax" as const,
+  path: "/",
+};
 
 function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
@@ -31,18 +38,15 @@ export function createSession(userId: number, response: Parameters<RequestHandle
   const expiresAt = new Date(Date.now() + sessionDurationDays * 86400000).toISOString();
   db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)").run(tokenHash, userId, expiresAt);
   response.cookie(cookieName, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    ...sessionCookieOptions,
     maxAge: sessionDurationDays * 86400000,
-    path: "/",
   });
 }
 
 export function clearSession(request: Request, response: Parameters<RequestHandler>[1]) {
   const token = request.cookies?.[cookieName] as string | undefined;
   if (token) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashToken(token));
-  response.clearCookie(cookieName, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/" });
+  response.clearCookie(cookieName, sessionCookieOptions);
 }
 
 export const loadUser: RequestHandler = (request, _response, next) => {
